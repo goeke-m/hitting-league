@@ -33,7 +33,7 @@ export function scoreboard(game: Game, team: (id: string) => Team, events: GameE
 
   return h('article', { class: 'board' },
     h('div', { class: 'board-head' },
-      h('span', {}, game.label ? h('span', { class: 'label' }, game.label) : (game.time || '')),
+      h('span', {}, game.label ? h('span', { class: 'label' }, game.label) : game.status === 'scheduled' ? '' : (game.time || '')),
       badge,
     ),
     h('table', { class: 'linescore' },
