@@ -27,7 +27,7 @@ function gameRow(g: Game, team: (id: string) => Team, onEnterScore: (g: Game) =>
       h('div', { class: 'game-row-teams' },
         `${team(g.away_team_id).name} at ${team(g.home_team_id).name}`,
         g.status !== 'scheduled' ? h('span', { class: 'game-row-score' }, ` ${g.away_score}–${g.home_score}`) : null,
-        g.status === 'live' ? h('span', { class: 'badge live' }, 'LIVE') : null,
+        g.status === 'live' ? h('span', { class: 'badge live' }, 'Live') : null,
       ),
     ),
     h('div', { class: 'row' },

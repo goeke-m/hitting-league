@@ -45,6 +45,8 @@ export function renderScoring(el: HTMLElement, params: { id: string }): () => vo
   /** completedInnings value for which the scorer chose "Play extra inning". */
   let extraChosenAt = -1;
   let syncEl: HTMLElement | null = null;
+  /** Scores on screen at the last render, so a change can be flagged. */
+  let shown: { away: number; home: number } | undefined;
 
   let prompting = false;
   async function fixPin() {
@@ -150,11 +152,13 @@ export function renderScoring(el: HTMLElement, params: { id: string }): () => vo
   function header(state: GameState): HTMLElement {
     const away = team(game.away_team_id);
     const home = team(game.home_team_id);
-    const side = (t: Team, score: number, batting: boolean) =>
+    const side = (t: Team, score: number, batting: boolean, prev: number | undefined) =>
       h('div', { class: 'sb-team' + (batting ? ' batting' : '') },
         h('div', { class: 'sb-name' }, h('span', { class: 'swatch', style: { background: t.color } }), t.short_name),
-        h('div', { class: 'sb-score' }, score),
+        h('div', { class: 'sb-score' + (prev !== undefined && prev !== score ? ' bump' : '') }, score),
       );
+    const prev = shown;
+    shown = { away: state.awayScore, home: state.homeScore };
     const pips = h('div', { class: 'pips', 'aria-label': `Batter ${state.batter} of ${BATTERS_PER_HALF}` },
       Array.from({ length: BATTERS_PER_HALF }, (_, i) =>
         h('span', { class: 'pip' + (i + 1 < state.batter ? ' done' : i + 1 === state.batter ? ' up' : '') })));
@@ -167,12 +171,12 @@ export function renderScoring(el: HTMLElement, params: { id: string }): () => vo
     syncEl.className = `sync sync-${s.state}`;
     return h('div', { class: 'scorebar' },
       h('div', { class: 'sb-row' },
-        side(away, state.awayScore, state.half === 'top'),
+        side(away, state.awayScore, state.half === 'top', prev?.away),
         h('div', { class: 'sb-mid' },
           h('div', { class: 'sb-inning' }, h('span', { class: 'arrow' }, state.half === 'top' ? '▲' : '▼'), ordinal(state.inning)),
           pips,
         ),
-        side(home, state.homeScore, state.half === 'bottom'),
+        side(home, state.homeScore, state.half === 'bottom', prev?.home),
       ),
       h('div', { class: 'sb-foot' },
         h('span', {}, `${team(state.battingTeamId).short_name} batting, batter ${state.batter} of ${BATTERS_PER_HALF}`),
@@ -182,7 +186,14 @@ export function renderScoring(el: HTMLElement, params: { id: string }): () => vo
   }
 
   function actionButton(a: ScoringAction): HTMLElement {
-    return h('button', { class: `score-btn ${a.side}` + (a.points < 0 ? ' minus' : ''), onclick: () => tap(a) },
+    // Hitting buttons darken with value, so the big plays are easy to find at a glance.
+    const max = Math.max(1, ...scoring.filter((s) => s.side === a.side).map((s) => s.points));
+    const heat = a.side === 'offense' ? Math.max(0, Math.min(1, a.points / max)) : 0;
+    return h('button', {
+      class: `score-btn ${a.side}` + (a.points < 0 ? ' minus' : '') + (heat >= 0.4 ? ' hot' : ''),
+      style: a.side === 'offense' ? `--heat: ${heat.toFixed(2)}` : undefined,
+      onclick: () => tap(a),
+    },
       h('span', { class: 'pts' }, signed(a.points)),
       h('span', { class: 'lbl' }, a.label),
     );
@@ -229,9 +240,11 @@ export function renderScoring(el: HTMLElement, params: { id: string }): () => vo
         ),
       ) : null,
       h('section', { class: 'pad' + (decision ? ' dim' : '') },
-        h('h3', {}, `Hitting: ${team(state.battingTeamId).name}`),
+        h('h3', {}, h('span', { class: 'swatch', style: { background: team(state.battingTeamId).color } }),
+          team(state.battingTeamId).name, h('span', { class: 'side' }, 'Hitting')),
         h('div', { class: 'btn-grid' }, offense.map(actionButton)),
-        h('h3', {}, `Pitching & catching: ${team(state.fieldingTeamId).name}`),
+        h('h3', {}, h('span', { class: 'swatch', style: { background: team(state.fieldingTeamId).color } }),
+          team(state.fieldingTeamId).name, h('span', { class: 'side' }, 'Pitching & catching')),
         h('div', { class: 'btn-grid' }, defense.map(actionButton)),
       ),
       recent(),

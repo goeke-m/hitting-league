@@ -18,8 +18,8 @@ export function scoreboard(game: Game, team: (id: string) => Team, events: GameE
   const ls = events && events.length ? lineScore(game, events) : null;
   const decided = game.status === 'final' && game.away_score !== game.home_score;
   const badge =
-    game.status === 'live' ? h('span', { class: 'badge live' }, 'LIVE')
-    : game.status === 'final' ? h('span', { class: 'badge' }, 'FINAL')
+    game.status === 'live' ? h('span', { class: 'badge live' }, 'Live')
+    : game.status === 'final' ? h('span', { class: 'badge' }, 'Final')
     : h('span', { class: 'badge' }, game.time || 'Scheduled');
 
   const row = (t: Team, runs: number[] | null, total: number, won: boolean) =>
