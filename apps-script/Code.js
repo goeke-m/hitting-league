@@ -172,9 +172,32 @@ function pick(obj, cols, except) {
   return out;
 }
 
-function handlePost(store, body, pin) {
+var MAX_PIN_FAILURES = 10;
+var LOCKOUT_SECONDS = 600;
+
+/** In-memory failure counter (tests). CacheThrottle is the Apps Script equivalent. */
+function MemoryThrottle() {
+  var failures = 0;
+  this.failures = function () { return failures; };
+  this.recordFailure = function () { failures++; };
+}
+
+/** Counts bad PINs across all callers for LOCKOUT_SECONDS using CacheService. */
+function CacheThrottle(cache) {
+  var KEY = 'pin_failures';
+  this.failures = function () { return Number(cache.get(KEY) || 0); };
+  this.recordFailure = function () { cache.put(KEY, String(this.failures() + 1), LOCKOUT_SECONDS); };
+}
+
+function handlePost(store, body, pin, throttle) {
   body = body || {};
-  if (!pin || String(body.pin) !== String(pin)) return fail('BAD_PIN', 'Incorrect scorer PIN');
+  if (throttle && throttle.failures() >= MAX_PIN_FAILURES) {
+    return fail('BAD_PIN', 'Too many wrong PINs — scoring is locked for 10 minutes');
+  }
+  if (!pin || String(body.pin) !== String(pin)) {
+    if (throttle) throttle.recordFailure();
+    return fail('BAD_PIN', 'Incorrect scorer PIN');
+  }
   var now = new Date().toISOString();
   var game;
 
@@ -353,7 +376,8 @@ function doPost(e) {
     lock.waitLock(20000);
     var body = JSON.parse((e.postData && e.postData.contents) || '{}');
     var pin = PropertiesService.getScriptProperties().getProperty('SCORER_PIN');
-    return jsonOut(handlePost(new SheetStore(SpreadsheetApp.getActiveSpreadsheet()), body, pin));
+    var throttle = new CacheThrottle(CacheService.getScriptCache());
+    return jsonOut(handlePost(new SheetStore(SpreadsheetApp.getActiveSpreadsheet()), body, pin, throttle));
   } catch (err) {
     return jsonOut(fail('INVALID', String(err && err.message || err)));
   } finally {
@@ -386,6 +410,6 @@ function setup() {
 if (typeof module !== 'undefined') {
   module.exports = {
     MemoryStore: MemoryStore, SheetStore: SheetStore, normalizeRow: normalizeRow, handleGet: handleGet,
-    handlePost: handlePost, recomputeTotals: recomputeTotals, seedData: seedData,
+    handlePost: handlePost, MemoryThrottle: MemoryThrottle, recomputeTotals: recomputeTotals, seedData: seedData,
   };
 }

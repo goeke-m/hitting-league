@@ -176,3 +176,19 @@ describe('normalizeRow', () => {
     expect(r.time).toBe('1:00 PM');
   });
 });
+
+describe('pin throttling', () => {
+  it('locks out all writes after 10 bad pins, even with the right pin', () => {
+    const throttle = new B.MemoryThrottle();
+    for (let i = 0; i < 10; i++) B.handlePost(store, { action: 'checkPin', pin: 'x' + i }, PIN, throttle);
+    const r = B.handlePost(store, { action: 'checkPin', pin: PIN }, PIN, throttle);
+    expect(r).toMatchObject({ ok: false, code: 'BAD_PIN' });
+    expect(r.error).toMatch(/too many/i);
+  });
+
+  it('a few bad pins do not block the correct pin', () => {
+    const throttle = new B.MemoryThrottle();
+    for (let i = 0; i < 3; i++) B.handlePost(store, { action: 'checkPin', pin: 'x' }, PIN, throttle);
+    expect(B.handlePost(store, { action: 'checkPin', pin: PIN }, PIN, throttle).ok).toBe(true);
+  });
+});
