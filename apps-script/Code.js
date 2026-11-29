@@ -174,8 +174,11 @@ function pick(obj, cols, except) {
 
 // A wrong-PIN budget per fixed 10-minute window. The window starts at the first failure and is
 // never extended by later failures, so the worst case for the real scorer is a 10-minute wait.
-// Apps Script can't see client IPs, so the budget is shared; use a 6+ digit PIN (see README).
+// Apps Script can't see client IPs, so the budget is shared. PINs under 6 characters are refused,
+// so 30 guesses per 10 minutes can't realistically find the PIN. doPost holds the script lock, so the
+// check-and-increment is atomic.
 var MAX_PIN_FAILURES = 30;
+var MIN_PIN_LENGTH = 6;
 var LOCKOUT_SECONDS = 600;
 
 /** In-memory failure counter (tests). CacheThrottle is the Apps Script equivalent. */
@@ -187,10 +190,13 @@ function MemoryThrottle() {
 
 /** Fixed-window failure counter backed by CacheService. */
 function CacheThrottle(cache, now) {
-  var KEY = 'pin_failures';
+  var KEY = 'pin_failures_v2';
   now = now || function () { return Date.now(); };
   function read() {
-    try { return JSON.parse(cache.get(KEY) || 'null'); } catch (e) { return null; }
+    var w;
+    try { w = JSON.parse(cache.get(KEY) || 'null'); } catch (e) { return null; }
+    if (!w || typeof w !== 'object' || !isFinite(w.start) || !isFinite(w.count)) return null;
+    return w;
   }
   function current() {
     var w = read();
@@ -208,6 +214,9 @@ function CacheThrottle(cache, now) {
 
 function handlePost(store, body, pin, throttle) {
   body = body || {};
+  if (!pin || String(pin).length < MIN_PIN_LENGTH) {
+    return fail('BAD_PIN', 'Scoring is disabled: the SCORER_PIN script property must be at least 6 characters');
+  }
   if (throttle && throttle.failures() >= MAX_PIN_FAILURES) {
     return fail('BAD_PIN', 'Too many wrong PINs — scoring is locked for up to 10 minutes');
   }

@@ -3,7 +3,7 @@ import { loadBackend } from './loadBackend';
 import { SCORING } from './fixtures';
 
 const B = loadBackend();
-const PIN = '4321';
+const PIN = '482913';
 
 function seededStore() {
   const seed = B.seedData();
@@ -220,5 +220,18 @@ describe('CacheThrottle', () => {
     expect(B.handlePost(store, { action: 'checkPin', pin: PIN }, PIN, t).ok).toBe(true);
     B.handlePost(store, { action: 'checkPin', pin: 'x' }, PIN, t);
     expect(B.handlePost(store, { action: 'checkPin', pin: PIN }, PIN, t).ok).toBe(false);
+  });
+});
+
+describe('pin strength', () => {
+  it('refuses all writes when the configured PIN is shorter than 6 characters', () => {
+    const r = B.handlePost(store, { action: 'checkPin', pin: '1234' }, '1234');
+    expect(r).toMatchObject({ ok: false, code: 'BAD_PIN' });
+    expect(r.error).toMatch(/at least 6/);
+  });
+
+  it('treats a malformed cached throttle value as a fresh window', () => {
+    const cache = { get: () => '7', put: () => {} };
+    expect(new B.CacheThrottle(cache, () => 0).failures()).toBe(0);
   });
 });
