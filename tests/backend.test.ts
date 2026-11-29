@@ -178,9 +178,9 @@ describe('normalizeRow', () => {
 });
 
 describe('pin throttling', () => {
-  it('locks out all writes after 10 bad pins, even with the right pin', () => {
+  it('locks out all writes after 30 bad pins, even with the right pin', () => {
     const throttle = new B.MemoryThrottle();
-    for (let i = 0; i < 10; i++) B.handlePost(store, { action: 'checkPin', pin: 'x' + i }, PIN, throttle);
+    for (let i = 0; i < 30; i++) B.handlePost(store, { action: 'checkPin', pin: 'x' + i }, PIN, throttle);
     const r = B.handlePost(store, { action: 'checkPin', pin: PIN }, PIN, throttle);
     expect(r).toMatchObject({ ok: false, code: 'BAD_PIN' });
     expect(r.error).toMatch(/too many/i);
@@ -190,5 +190,35 @@ describe('pin throttling', () => {
     const throttle = new B.MemoryThrottle();
     for (let i = 0; i < 3; i++) B.handlePost(store, { action: 'checkPin', pin: 'x' }, PIN, throttle);
     expect(B.handlePost(store, { action: 'checkPin', pin: PIN }, PIN, throttle).ok).toBe(true);
+  });
+});
+
+describe('CacheThrottle', () => {
+  function fakeCache(clock: { now: number }) {
+    const m = new Map<string, { v: string; exp: number }>();
+    return {
+      get: (k: string) => { const e = m.get(k); return e && e.exp > clock.now ? e.v : null; },
+      put: (k: string, v: string, ttl: number) => void m.set(k, { v, exp: clock.now + ttl * 1000 }),
+    };
+  }
+
+  it('uses a fixed window that later failures do not extend', () => {
+    const clock = { now: 0 };
+    const t = new B.CacheThrottle(fakeCache(clock), () => clock.now);
+    t.recordFailure();
+    clock.now = 599_000;
+    t.recordFailure();
+    expect(t.failures()).toBe(2);
+    clock.now = 601_000;
+    expect(t.failures()).toBe(0);
+  });
+
+  it('locks after 30 failures in the window', () => {
+    const clock = { now: 0 };
+    const t = new B.CacheThrottle(fakeCache(clock), () => clock.now);
+    for (let i = 0; i < 29; i++) B.handlePost(store, { action: 'checkPin', pin: 'x' }, PIN, t);
+    expect(B.handlePost(store, { action: 'checkPin', pin: PIN }, PIN, t).ok).toBe(true);
+    B.handlePost(store, { action: 'checkPin', pin: 'x' }, PIN, t);
+    expect(B.handlePost(store, { action: 'checkPin', pin: PIN }, PIN, t).ok).toBe(false);
   });
 });

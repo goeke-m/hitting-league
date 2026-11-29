@@ -172,7 +172,10 @@ function pick(obj, cols, except) {
   return out;
 }
 
-var MAX_PIN_FAILURES = 10;
+// A wrong-PIN budget per fixed 10-minute window. The window starts at the first failure and is
+// never extended by later failures, so the worst case for the real scorer is a 10-minute wait.
+// Apps Script can't see client IPs, so the budget is shared; use a 6+ digit PIN (see README).
+var MAX_PIN_FAILURES = 30;
 var LOCKOUT_SECONDS = 600;
 
 /** In-memory failure counter (tests). CacheThrottle is the Apps Script equivalent. */
@@ -182,17 +185,31 @@ function MemoryThrottle() {
   this.recordFailure = function () { failures++; };
 }
 
-/** Counts bad PINs across all callers for LOCKOUT_SECONDS using CacheService. */
-function CacheThrottle(cache) {
+/** Fixed-window failure counter backed by CacheService. */
+function CacheThrottle(cache, now) {
   var KEY = 'pin_failures';
-  this.failures = function () { return Number(cache.get(KEY) || 0); };
-  this.recordFailure = function () { cache.put(KEY, String(this.failures() + 1), LOCKOUT_SECONDS); };
+  now = now || function () { return Date.now(); };
+  function read() {
+    try { return JSON.parse(cache.get(KEY) || 'null'); } catch (e) { return null; }
+  }
+  function current() {
+    var w = read();
+    if (!w || now() - w.start >= LOCKOUT_SECONDS * 1000) return { start: now(), count: 0 };
+    return w;
+  }
+  this.failures = function () { return current().count; };
+  this.recordFailure = function () {
+    var w = current();
+    w.count++;
+    var remaining = Math.max(1, Math.ceil((w.start + LOCKOUT_SECONDS * 1000 - now()) / 1000));
+    cache.put(KEY, JSON.stringify(w), remaining);
+  };
 }
 
 function handlePost(store, body, pin, throttle) {
   body = body || {};
   if (throttle && throttle.failures() >= MAX_PIN_FAILURES) {
-    return fail('BAD_PIN', 'Too many wrong PINs — scoring is locked for 10 minutes');
+    return fail('BAD_PIN', 'Too many wrong PINs — scoring is locked for up to 10 minutes');
   }
   if (!pin || String(body.pin) !== String(pin)) {
     if (throttle) throttle.recordFailure();
@@ -410,6 +427,6 @@ function setup() {
 if (typeof module !== 'undefined') {
   module.exports = {
     MemoryStore: MemoryStore, SheetStore: SheetStore, normalizeRow: normalizeRow, handleGet: handleGet,
-    handlePost: handlePost, MemoryThrottle: MemoryThrottle, recomputeTotals: recomputeTotals, seedData: seedData,
+    handlePost: handlePost, MemoryThrottle: MemoryThrottle, CacheThrottle: CacheThrottle, recomputeTotals: recomputeTotals, seedData: seedData,
   };
 }
