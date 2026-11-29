@@ -55,4 +55,4 @@ export interface Bootstrap {
 
 export type ApiResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: string; code?: 'BAD_PIN' | 'NOT_FOUND' | 'INVALID' };
+  | { ok: false; error: string; code?: 'BAD_PIN' | 'NOT_FOUND' | 'INVALID' | 'RETRY' };

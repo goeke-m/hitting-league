@@ -392,7 +392,7 @@ function doGet(e) {
   try {
     return jsonOut(handleGet(new SheetStore(SpreadsheetApp.getActiveSpreadsheet()), e.parameter || {}));
   } catch (err) {
-    return jsonOut(fail('INVALID', String(err && err.message || err)));
+    return jsonOut(fail('RETRY', String(err && err.message || err)));
   }
 }
 
@@ -405,7 +405,7 @@ function doPost(e) {
     var throttle = new CacheThrottle(CacheService.getScriptCache());
     return jsonOut(handlePost(new SheetStore(SpreadsheetApp.getActiveSpreadsheet()), body, pin, throttle));
   } catch (err) {
-    return jsonOut(fail('INVALID', String(err && err.message || err)));
+    return jsonOut(fail('RETRY', String(err && err.message || err)));
   } finally {
     try { lock.releaseLock(); } catch (ignored) {}
   }
@@ -436,6 +436,6 @@ function setup() {
 if (typeof module !== 'undefined') {
   module.exports = {
     MemoryStore: MemoryStore, SheetStore: SheetStore, normalizeRow: normalizeRow, handleGet: handleGet,
-    handlePost: handlePost, MemoryThrottle: MemoryThrottle, CacheThrottle: CacheThrottle, recomputeTotals: recomputeTotals, seedData: seedData,
+    handlePost: handlePost, MemoryThrottle: MemoryThrottle, CacheThrottle: CacheThrottle, recomputeTotals: recomputeTotals, seedData: seedData, doGet: doGet, doPost: doPost,
   };
 }

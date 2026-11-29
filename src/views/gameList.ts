@@ -1,5 +1,5 @@
 import type { Bootstrap, Game, Team } from '../types';
-import { getBootstrap, post } from '../api/client';
+import { getBootstrap, postSafe as post } from '../api/client';
 import { clearPin, ensurePin } from '../api/pin';
 import { computeStandings, playoffMatchups } from '../domain/standings';
 import { navigate } from '../router';

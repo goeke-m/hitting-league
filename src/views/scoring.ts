@@ -1,7 +1,7 @@
 import type { Game, GameEvent, ScoringAction, Team } from '../types';
-import { getBootstrap, getGame, post } from '../api/client';
+import { getBootstrap, getGame, post, postSafe } from '../api/client';
 import { ensurePin } from '../api/pin';
-import { mergePending, type SyncStatus } from '../api/outbox';
+import { loadWithPending, type SyncStatus } from '../api/outbox';
 import { outbox, onSyncStatus } from '../api/sync';
 import { BATTERS_PER_HALF, canFinalize, deriveState, teamForAction, type GameState } from '../domain/gameState';
 import { navigate } from '../router';
@@ -46,7 +46,15 @@ export function renderScoring(el: HTMLElement, params: { id: string }): () => vo
   let extraChosenAt = -1;
   let syncEl: HTMLElement | null = null;
 
+  let prompting = false;
+  async function fixPin() {
+    if (prompting) return;
+    prompting = true;
+    try { await ensurePin(true); await outbox.retryAuth(); } catch { /* cancelled */ } finally { prompting = false; }
+  }
+
   const unsubscribe = onSyncStatus((s) => {
+    if (s.state === 'bad_pin' && !disposed) void fixPin();
     if (!syncEl) return;
     syncEl.textContent = syncLabel(s);
     syncEl.className = `sync sync-${s.state}`;
@@ -61,12 +69,15 @@ export function renderScoring(el: HTMLElement, params: { id: string }): () => vo
       return;
     }
     try {
-      const [boot, g] = await Promise.all([getBootstrap(), getGame(params.id)]);
+      const [boot, g] = await Promise.all([
+        getBootstrap(),
+        loadWithPending(() => getGame(params.id), () => outbox.items(), params.id),
+      ]);
       if (disposed) return;
       scoring = boot.scoring.filter((s) => s.active).sort((a, b) => a.sort_order - b.sort_order);
       team = teamIndex(boot.teams);
       game = g.game;
-      events = mergePending(g.events, outbox.items(), game.id);
+      events = g.events;
     } catch (err) {
       if (disposed) return;
       el.replaceChildren(h('p', { class: 'empty error' }, `Couldn't load this game: ${(err as Error).message}`),
@@ -115,8 +126,13 @@ export function renderScoring(el: HTMLElement, params: { id: string }): () => vo
     if (!(await confirmDialog(`End the game ${a} ${state.awayScore}, ${hm} ${state.homeScore}?`, 'End game'))) return;
     await outbox.flush();
     const pending = outbox.items().length;
-    if (pending) { toast(`${pending} taps haven't synced yet. Try again once you're back online.`); return; }
-    const r = await post<Game>('finalizeGame', { gameId: game.id });
+    if (pending) {
+      toast(outbox.status().state === 'bad_pin'
+        ? 'Re-enter the scorer PIN so your taps can sync, then end the game.'
+        : `${pending} taps haven't synced yet. Try again once you're back online.`);
+      return;
+    }
+    const r = await postSafe<Game>('finalizeGame', { gameId: game.id });
     if (!r.ok) { toast(r.error); return; }
     game = r.data;
     toast('Game final.');
@@ -125,7 +141,7 @@ export function renderScoring(el: HTMLElement, params: { id: string }): () => vo
 
   async function reopen() {
     if (!(await confirmDialog('Reopen this game for more scoring?', 'Reopen'))) return;
-    const r = await post<Game>('reopenGame', { gameId: game.id });
+    const r = await postSafe<Game>('reopenGame', { gameId: game.id });
     if (!r.ok) { toast(r.error); return; }
     game = r.data;
     render();
@@ -144,10 +160,7 @@ export function renderScoring(el: HTMLElement, params: { id: string }): () => vo
         h('span', { class: 'pip' + (i + 1 < state.batter ? ' done' : i + 1 === state.batter ? ' up' : '') })));
     syncEl = h('button', {
       class: 'sync',
-      onclick: async () => {
-        if (outbox.status().state === 'bad_pin') { try { await ensurePin(true); } catch { return; } }
-        void outbox.flush();
-      },
+      onclick: () => (outbox.status().state === 'bad_pin' ? fixPin() : outbox.flush()),
     });
     const s = outbox.status();
     syncEl.textContent = syncLabel(s);

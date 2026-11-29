@@ -1,4 +1,4 @@
-import type { ApiResult, GameEvent } from '../types';
+import type { ApiResult, Game, GameEvent } from '../types';
 
 export type OutboxItem = { id: string; action: 'addEvent' | 'undo'; fields: any };
 export type SyncStatus = { pending: number; state: 'saved' | 'pending' | 'offline' | 'bad_pin' };
@@ -18,6 +18,8 @@ export interface Outbox {
   flush(): Promise<void>;
   items(): OutboxItem[];
   status(): SyncStatus;
+  /** Resume sending after the scorer re-enters the PIN. */
+  retryAuth(): Promise<void>;
 }
 
 export function createOutbox(opts: OutboxOptions): Outbox {
@@ -52,6 +54,10 @@ export function createOutbox(opts: OutboxOptions): Outbox {
       try {
         res = await opts.send(item);
       } catch {
+        res = { ok: false, code: 'RETRY', error: 'network' };
+      }
+      // Transient (network, timeout, Sheets hiccup): keep the item and retry. Writes are idempotent.
+      if (!res.ok && res.code === 'RETRY') {
         emit('offline');
         scheduleRetry();
         return;
@@ -67,6 +73,8 @@ export function createOutbox(opts: OutboxOptions): Outbox {
   }
 
   function flush(): Promise<void> {
+    // A wrong PIN would just burn the server's shared lockout budget; wait for retryAuth().
+    if (state === 'bad_pin') return Promise.resolve();
     if (!running) running = run().finally(() => { running = null; });
     return running;
   }
@@ -82,7 +90,25 @@ export function createOutbox(opts: OutboxOptions): Outbox {
     flush,
     items: () => queue.slice(),
     status: () => ({ pending: queue.length, state }),
+    retryAuth() {
+      if (state === 'bad_pin') emit(queue.length ? 'pending' : 'saved');
+      return flush();
+    },
   };
+}
+
+/**
+ * Fetch a game and overlay this device's unsent taps. Queue items are captured both before and
+ * after the fetch, so a tap that syncs mid-request is in one of the two snapshots.
+ */
+export async function loadWithPending(
+  fetchGame: () => Promise<{ game: Game; events: GameEvent[] }>,
+  items: () => OutboxItem[],
+  gameId: string,
+): Promise<{ game: Game; events: GameEvent[] }> {
+  const before = items();
+  const g = await fetchGame();
+  return { game: g.game, events: mergePending(g.events, [...before, ...items()], gameId) };
 }
 
 /** Overlay this device's unsent taps/undos onto the server's events for one game. */

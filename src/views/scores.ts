@@ -78,6 +78,8 @@ function rankingsList(teams: Team[], games: Game[]): HTMLElement | null {
 export function renderScores(el: HTMLElement, params: { date?: string }): () => void {
   let timer: number | undefined;
   let disposed = false;
+  let rendered = false;
+  const schedule = () => { clearTimeout(timer); timer = window.setTimeout(load, POLL_MS); };
   el.append(h('p', { class: 'loading' }, 'Loading scores…'));
 
   async function load() {
@@ -86,7 +88,13 @@ export function renderScores(el: HTMLElement, params: { date?: string }): () => 
       data = await getBootstrap();
     } catch (err) {
       if (disposed) return;
-      el.replaceChildren(h('p', { class: 'empty error' }, `Couldn't load scores: ${(err as Error).message}`));
+      if (rendered) {
+        // Keep the last scores on screen and try again on the next poll.
+        if (!el.querySelector('.reconnecting')) el.prepend(h('p', { class: 'reconnecting muted' }, 'Reconnecting…'));
+      } else {
+        el.replaceChildren(h('p', { class: 'empty error' }, `Couldn't load scores: ${(err as Error).message}`));
+      }
+      schedule();
       return;
     }
     const dates = [...new Set(data.games.map((g) => g.date))].sort();
@@ -111,8 +119,9 @@ export function renderScores(el: HTMLElement, params: { date?: string }): () => 
         h('p', { class: 'muted' }, 'Weeks 1–4 seed the playoffs. Ties count as half a win.')),
     ].filter((n): n is HTMLElement => n !== null));
 
+    rendered = true;
     clearTimeout(timer);
-    if (dayGames.some((g) => g.status === 'live')) timer = window.setTimeout(load, POLL_MS);
+    if (dayGames.some((g) => g.status === 'live')) schedule();
   }
 
   void load();

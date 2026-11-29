@@ -1,5 +1,5 @@
 import type { Bootstrap, Team } from '../types';
-import { getBootstrap, post } from '../api/client';
+import { getBootstrap, postSafe as post } from '../api/client';
 import { ensurePin } from '../api/pin';
 import { confirmDialog, h, toast } from './dom';
 

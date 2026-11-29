@@ -50,7 +50,7 @@ The scorer opens **Score a Game** and enters the PIN once. It stays saved on tha
 - **Point values or button names:** edit the **Scoring** tab in the sheet (`label`, `points`, `ends_turn`, `sort_order`, `active`). The app picks up changes on the next page load. Past plays keep the points they were scored with.
 - **Schedule:** edit rows in the **Games** tab, or add games from the app. Keep `date` as `YYYY-MM-DD`.
 - **Fixing a score:** for a game scored in the app, use Undo, or set `voided` to `TRUE` on the wrong row in **Events**. The game's total is recalculated on the next scoring tap or undo. For a game entered as a final score only, just edit `away_score`/`home_score` in **Games**.
-- **Changing the PIN:** edit the `SCORER_PIN` script property. Scorers will be asked for the new PIN on their next tap.
+- **Changing the PIN:** edit the `SCORER_PIN` script property. The scoring screen asks for the new PIN as soon as a tap is rejected; queued taps wait (and don't count against the lockout) until it's entered.
 - **Updating the backend code:** paste the new `Code.js`, then go to **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy**. This keeps the same URL, so nothing else changes.
 
 ## Development

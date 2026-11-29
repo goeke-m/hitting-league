@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createOutbox, mergePending, type OutboxItem, type SyncStatus } from '../src/api/outbox';
+import { createOutbox, mergePending, loadWithPending, type OutboxItem, type SyncStatus } from '../src/api/outbox';
 import type { ApiResult } from '../src/types';
 import { game, playEvents } from './fixtures';
 
@@ -65,6 +65,37 @@ describe('createOutbox', () => {
     expect(ob.items()).toHaveLength(0);
   });
 
+  it('RETRY keeps item and reports offline', async () => {
+    const statuses: SyncStatus[] = [];
+    const ob = createOutbox({
+      storage: memStorage(), retry: false, onStatus: (s) => statuses.push(s),
+      send: async () => ({ ok: false, code: 'RETRY', error: 'Service Spreadsheets timed out' }),
+    });
+    ob.enqueue(add('A'));
+    await ob.flush();
+    expect(ob.items()).toHaveLength(1);
+    expect(statuses.at(-1)).toEqual({ pending: 1, state: 'offline' });
+  });
+
+  it('after BAD_PIN, flush does not resend until retryAuth()', async () => {
+    let calls = 0;
+    let pinOk = false;
+    const ob = createOutbox({
+      storage: memStorage(), retry: false,
+      send: async () => { calls++; return pinOk ? OK : { ok: false, code: 'BAD_PIN', error: 'Incorrect scorer PIN' }; },
+    });
+    ob.enqueue(add('A'));
+    await ob.flush();
+    ob.enqueue(add('B'));
+    await ob.flush();
+    expect(calls).toBe(1);
+    expect(ob.status().state).toBe('bad_pin');
+    pinOk = true;
+    await ob.retryAuth();
+    expect(ob.items()).toHaveLength(0);
+    expect(ob.status().state).toBe('saved');
+  });
+
   it('persists across instances', () => {
     const storage = memStorage();
     createOutbox({ storage, retry: false, send: async () => OK }).enqueue(add('A'));
@@ -111,5 +142,17 @@ describe('mergePending', () => {
   it('does not mutate server events', () => {
     mergePending(server, [undo(server[0].id)], 'g1');
     expect(server[0].voided).toBe(false);
+  });
+});
+
+describe('loadWithPending', () => {
+  it('keeps a queued tap that synced while the game was being fetched', async () => {
+    const g = game();
+    const [tapA] = playEvents(['ZONE1'], g);
+    let queue: OutboxItem[] = [{ id: tapA.id, action: 'addEvent', fields: { event: tapA } }];
+    // Server snapshot is taken before A lands; A leaves the queue before the response arrives.
+    const fetchGame = async () => { const snap = { game: g, events: [] }; queue = []; return snap; };
+    const r = await loadWithPending(fetchGame, () => queue, g.id);
+    expect(r.events.map((e) => e.id)).toEqual([tapA.id]);
   });
 });

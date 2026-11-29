@@ -235,3 +235,15 @@ describe('pin strength', () => {
     expect(new B.CacheThrottle(cache, () => 0).failures()).toBe(0);
   });
 });
+
+describe('doPost errors', () => {
+  it('returns RETRY (not INVALID) when the lock or sheet throws, so clients retry', () => {
+    let out = '';
+    const G = loadBackend({
+      LockService: { getScriptLock: () => ({ waitLock: () => { throw new Error('Lock timeout'); }, releaseLock: () => {} }) },
+      ContentService: { createTextOutput: (s: string) => { out = s; return { setMimeType: () => ({}) }; }, MimeType: { JSON: 'json' } },
+    });
+    G.doPost({ postData: { contents: '{}' } });
+    expect(JSON.parse(out)).toMatchObject({ ok: false, code: 'RETRY' });
+  });
+});
