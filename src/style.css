@@ -212,3 +212,12 @@ details[open] summary { margin-bottom: 12px; }
   background: var(--chalk); border-top: 1px solid var(--sky-line);
 }
 .actionbar .btn { flex: 1; max-width: 340px; }
+
+/* ---------- teams ---------- */
+.team-list { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.team-row { background: var(--chalk); border: 1px solid var(--sky-line); border-radius: var(--radius); padding: 12px; display: flex; gap: 12px; align-items: center; }
+.team-row.edit { flex-wrap: wrap; }
+.team-row.flat { border: 0; padding: 0; }
+.team-swatch { width: 28px; height: 28px; border-radius: 6px; flex: none; }
+.team-name { font-weight: 700; }
+.team-fields { flex: 1; min-width: 180px; display: grid; gap: 6px; }
