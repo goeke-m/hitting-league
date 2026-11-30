@@ -58,11 +58,11 @@ button, input, select { font: inherit; color: inherit; }
   font: 700 17px/1 var(--font-body);
 }
 .brand-cbc { font: 400 24px/1 var(--font-display); text-shadow: 2px 2px 0 var(--bevel); }
-.topbar nav { display: flex; gap: 2px; margin-top: 8px; overflow-x: auto; }
+.topbar nav { display: flex; gap: 2px; margin-top: 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.topbar nav::-webkit-scrollbar { display: none; }
 .topbar nav a {
   color: rgba(251, 248, 239, .7); text-decoration: none; padding: 8px 12px 9px;
   font-weight: 700; font-size: 16px; white-space: nowrap; border-bottom: 3px solid transparent;
-  margin-bottom: -3px;
 }
 .topbar nav a:first-child { padding-left: 0; }
 .topbar nav a.active { color: var(--ivory); border-bottom-color: var(--ivory); }
